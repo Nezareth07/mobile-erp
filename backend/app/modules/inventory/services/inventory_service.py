@@ -239,15 +239,24 @@ class InventoryService:
                 f"IMEI {data.imei} is not available for sale."
             )
 
+        if (
+            data.location_id is not None
+            and locked_unit.location_id != data.location_id
+        ):
+            raise BadRequestException(
+                f"IMEI {data.imei} is not stocked at this location."
+            )
+
         locked_unit.status = ProductUnitStatus.SOLD
         locked_unit.sale_line_id = sale_line_id
 
+        # The movement records where the unit physically left from.
         movement = StockMovement(
             product_id=product.id,
             movement_type=MovementType.SALE_OUT,
             product_unit_id=locked_unit.id,
             unit_cost=locked_unit.unit_cost,
-            location_id=data.location_id or locked_unit.location_id,
+            location_id=locked_unit.location_id,
             source_type=MovementSourceType.SALE,
             source_reference=data.source_reference,
             notes=data.notes,
@@ -262,8 +271,12 @@ class InventoryService:
         self,
         data: BatchSaleCreate,
     ) -> Decimal:
-        """Consumes stock FIFO across one or more lots; returns the
-        weighted-average unit cost of the stock actually consumed."""
+        """Consumes stock FIFO across one or more lots; returns the exact
+        total cost of the stock actually consumed.
+
+        When `location_id` is given, only lots stocked at that location
+        are consumed. The total is returned unrounded so the caller can
+        derive a per-unit figure without losing cents on the line total."""
         product = await self._get_product(data.product_id)
 
         if product.tracking_type == TrackingType.SERIAL:
@@ -271,7 +284,10 @@ class InventoryService:
                 "Product is serial-tracked; use serial sale instead."
             )
 
-        lots = await self.stock_lot_repository.list_by_product(product.id)
+        lots = await self.stock_lot_repository.list_by_product(
+            product.id,
+            data.location_id,
+        )
 
         remaining = data.quantity
         total_cost = Decimal("0")
@@ -302,7 +318,7 @@ class InventoryService:
                 stock_lot_id=locked_lot.id,
                 quantity=consumed,
                 unit_cost=locked_lot.unit_cost,
-                location_id=data.location_id or locked_lot.location_id,
+                location_id=locked_lot.location_id,
                 source_type=MovementSourceType.SALE,
                 source_reference=data.source_reference,
                 notes=data.notes,
@@ -317,21 +333,24 @@ class InventoryService:
 
         await self.session.flush()
 
-        return total_cost / data.quantity
+        return total_cost
 
     async def get_available_stock(
         self,
         product_id: UUID,
+        location_id: UUID | None = None,
     ) -> AvailableStockResponse:
         product = await self._get_product(product_id)
 
         if product.tracking_type == TrackingType.SERIAL:
             quantity = await self.product_unit_repository.count_available_by_product(
-                product.id
+                product.id,
+                location_id,
             )
         else:
             quantity = await self.stock_lot_repository.sum_available_by_product(
-                product.id
+                product.id,
+                location_id,
             )
 
         return AvailableStockResponse(

@@ -33,6 +33,7 @@ class StockLotRepository(BaseRepository[StockLot]):
     async def list_by_product(
         self,
         product_id: UUID,
+        location_id: UUID | None = None,
     ) -> list[StockLot]:
         query = (
             select(StockLot)
@@ -40,6 +41,9 @@ class StockLotRepository(BaseRepository[StockLot]):
             .options(selectinload(StockLot.location))
             .order_by(StockLot.received_at)
         )
+
+        if location_id is not None:
+            query = query.where(StockLot.location_id == location_id)
 
         result = await self.session.execute(query)
 
@@ -62,10 +66,14 @@ class StockLotRepository(BaseRepository[StockLot]):
     async def sum_available_by_product(
         self,
         product_id: UUID,
+        location_id: UUID | None = None,
     ) -> int:
         query = select(func.coalesce(func.sum(StockLot.quantity_available), 0)).where(
             StockLot.product_id == product_id,
         )
+
+        if location_id is not None:
+            query = query.where(StockLot.location_id == location_id)
 
         result = await self.session.execute(query)
 

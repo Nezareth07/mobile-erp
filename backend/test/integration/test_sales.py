@@ -701,17 +701,12 @@ async def test_batch_sale_consumes_earliest_lot_first_with_weighted_average_cost
         sale_id = UUID(body["id"])
 
         # 5 unidades del lote A (costo 10) + 1 unidad del lote B (costo 20)
-        # = 70 / 6 -- Decimal puro, sin quantize(), con la precision por
-        # defecto del contexto decimal de Python (28 cifras significativas).
-        # HALLAZGO: como SessionFactory usa expire_on_commit=False (igual
-        # en produccion), `get_sale()` reutiliza el objeto ya en el mapa de
-        # identidad de la sesion en vez de releer la fila recien insertada
-        # -- la respuesta HTTP expone este valor SIN redondear, mientras
-        # que la columna real en Postgres es Numeric(12,2) y SI redondea a
-        # 2 decimales al guardar. Documentado como hallazgo, no corregido
-        # (no se modifica backend/app/ en esta etapa).
-        expected_unit_cost_in_response = str(Decimal("70.00") / 6)
-        assert body["lines"][0]["unit_cost"] == expected_unit_cost_in_response
+        # = 70 en total. El costo unitario se redondea a 2 decimales en el
+        # servicio (70 / 6 = 11.67), asi que la respuesta HTTP coincide con
+        # lo guardado en la columna Numeric(12,2). El costo total de la
+        # venta usa el costo exacto consumido (70.00), no 11.67 * 6.
+        assert body["lines"][0]["unit_cost"] == "11.67"
+        assert body["total_cost"] == "70.00"
 
         async with SessionFactory() as verify_session:
             lot_a_refreshed = await verify_session.get(StockLot, lot_a_id)

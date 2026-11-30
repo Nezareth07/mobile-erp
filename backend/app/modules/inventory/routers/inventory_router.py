@@ -68,9 +68,13 @@ async def register_batch_intake(
 )
 async def get_available_stock(
     product_id: UUID,
+    location_id: UUID | None = None,
     service: InventoryService = Depends(get_inventory_service),
 ):
-    return await service.get_available_stock(product_id)
+    if location_id is not None:
+        await service.resolve_location(location_id)
+
+    return await service.get_available_stock(product_id, location_id)
 
 
 @router.get(

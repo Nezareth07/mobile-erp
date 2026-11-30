@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,6 +35,7 @@ from app.modules.sale.schemas.sales_summary import SalesSummary
 from app.modules.sale.schemas.top_customer import TopCustomer
 from app.modules.sale.schemas.top_selling_product import TopSellingProduct
 
+_CENT = Decimal("0.01")
 
 class SaleService:
     def __init__(
@@ -82,7 +83,7 @@ class SaleService:
             data.location_id
         )
 
-        products = await self._validate_lines(data)
+        products = await self._validate_lines(data, location.id)
 
         sale = Sale(
             customer_id=customer.id,
@@ -135,21 +136,29 @@ class SaleService:
                     ),
                     sale_line_id=sale_line.id,
                 )
-                line_cost = unit.unit_cost
+                line_total_cost = unit.unit_cost
             else:
-                line_cost = await self.inventory_service.register_batch_sale(
-                    BatchSaleCreate(
-                        product_id=product.id,
-                        quantity=line_data.quantity,
-                        location_id=location.id,
-                        source_reference=str(sale.id),
+                line_total_cost = (
+                    await self.inventory_service.register_batch_sale(
+                        BatchSaleCreate(
+                            product_id=product.id,
+                            quantity=line_data.quantity,
+                            location_id=location.id,
+                            source_reference=str(sale.id),
+                        )
                     )
                 )
 
-            sale_line.unit_cost = line_cost
+            # The per-unit cost is rounded for display/storage only; the
+            # sale total accumulates the exact cost of what was consumed,
+            # so profit never drifts by rounding the average and
+            # multiplying it back.
+            sale_line.unit_cost = (
+                line_total_cost / line_data.quantity
+            ).quantize(_CENT, rounding=ROUND_HALF_UP)
 
             total_amount += subtotal
-            total_cost += line_cost * line_data.quantity
+            total_cost += line_total_cost
 
         sale.total_amount = total_amount
         sale.total_cost = total_cost
@@ -187,6 +196,7 @@ class SaleService:
     async def _validate_lines(
         self,
         data: SaleCreate,
+        location_id: UUID,
     ) -> dict[UUID, Product]:
         products: dict[UUID, Product] = {}
         seen_identifiers: set[str] = set()
@@ -249,6 +259,11 @@ class SaleService:
                     raise BadRequestException(
                         f"IMEI {line.imei} is not available for sale."
                     )
+
+                if unit.location_id != location_id:
+                    raise BadRequestException(
+                        f"IMEI {line.imei} is not stocked at this location."
+                    )
             else:
                 if line.imei:
                     raise BadRequestException(
@@ -262,12 +277,14 @@ class SaleService:
 
         for product_id, total_quantity in requested_quantities.items():
             available = await self.inventory_service.get_available_stock(
-                product_id
+                product_id,
+                location_id,
             )
 
             if available.available_quantity < total_quantity:
                 raise BadRequestException(
-                    f"Insufficient stock for product {product_id}."
+                    f"Insufficient stock for product {product_id} at this "
+                    "location."
                 )
 
         return products

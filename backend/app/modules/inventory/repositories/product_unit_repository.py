@@ -60,11 +60,15 @@ class ProductUnitRepository(BaseRepository[ProductUnit]):
     async def count_available_by_product(
         self,
         product_id: UUID,
+        location_id: UUID | None = None,
     ) -> int:
         query = select(func.count()).where(
             ProductUnit.product_id == product_id,
             ProductUnit.status == ProductUnitStatus.IN_STOCK,
         )
+
+        if location_id is not None:
+            query = query.where(ProductUnit.location_id == location_id)
 
         result = await self.session.execute(query)
 
