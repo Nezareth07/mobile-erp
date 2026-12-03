@@ -37,6 +37,24 @@ class APIConfig(BaseModel):
     cors_origins: list[str] = Field(default_factory=list)
 
 
+class BusinessConfig(BaseModel):
+    """Datos del negocio que se imprimen en el comprobante de venta.
+
+    Todo es opcional salvo el nombre: un campo vacio simplemente no se
+    imprime."""
+
+    name: str = "MobileERP"
+    tax_id: str | None = None
+    address: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    receipt_footer: str | None = None
+    # Nombre exacto de la impresora en Windows (p. ej. "XPOS T86LR"). Si se
+    # configura, el comprobante se envia directo a ella en ESC/POS; si se
+    # deja vacio, el frontend usa la ventana de impresion del navegador.
+    printer_name: str | None = None
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -53,6 +71,8 @@ class Settings(BaseSettings):
     security: SecurityConfig
 
     api: APIConfig = APIConfig()
+
+    business: BusinessConfig = BusinessConfig()
 
 
 settings = Settings()

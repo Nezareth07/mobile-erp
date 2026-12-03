@@ -10,6 +10,7 @@ from app.core.exceptions import (
     ConflictException,
     ForbiddenException,
     NotFoundException,
+    ServiceUnavailableException,
     UnauthorizedException,
 )
 from app.modules.product.routers.product_router import router as product_router
@@ -50,6 +51,12 @@ from app.modules.dashboard.routers.dashboard_router import (
 )
 from app.modules.report.routers.report_router import (
     router as report_router,
+)
+from app.modules.business.routers.business_router import (
+    router as business_router,
+)
+from app.modules.printing.routers.printing_router import (
+    router as printing_router,
 )
 
 app = FastAPI(
@@ -95,6 +102,13 @@ async def forbidden_exception_handler(_: Request, exc: ForbiddenException):
     return _build_error_response(403, str(exc))
 
 
+@app.exception_handler(ServiceUnavailableException)
+async def service_unavailable_exception_handler(
+    _: Request, exc: ServiceUnavailableException
+):
+    return _build_error_response(503, str(exc))
+
+
 @app.exception_handler(AppException)
 async def app_exception_handler(_: Request, exc: AppException):
     return _build_error_response(400, str(exc))
@@ -127,5 +141,7 @@ api_router.include_router(role_router)
 api_router.include_router(permission_router)
 api_router.include_router(dashboard_router)
 api_router.include_router(report_router)
+api_router.include_router(business_router)
+api_router.include_router(printing_router)
 
 app.include_router(api_router)

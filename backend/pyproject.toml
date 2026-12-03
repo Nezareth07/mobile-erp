@@ -13,6 +13,8 @@ dependencies = [
     "email-validator",
     "bcrypt",
     "pyjwt",
+    # Impresion directa del comprobante (ESC/POS) en impresoras de Windows.
+    "pywin32; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

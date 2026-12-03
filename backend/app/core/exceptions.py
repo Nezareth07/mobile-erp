@@ -20,3 +20,10 @@ class UnauthorizedException(AppException):
 
 class ForbiddenException(AppException):
     pass
+
+
+class ServiceUnavailableException(AppException):
+    """Un recurso externo (p. ej. la impresora de comprobantes) no esta
+    disponible en este momento."""
+
+    pass
