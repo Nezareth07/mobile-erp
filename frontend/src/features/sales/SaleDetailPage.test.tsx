@@ -1,5 +1,6 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
@@ -15,6 +16,17 @@ function currencyText(value: string | number): string {
 }
 
 const server = setupServer(
+  http.get(`${BASE_URL}/business/info`, () =>
+    HttpResponse.json({
+      name: 'Celulares Neza',
+      tax_id: '900123456-7',
+      address: 'Calle 10 # 5-20',
+      phone: '3001234567',
+      email: null,
+      receipt_footer: 'Gracias por su compra',
+      direct_printing: false,
+    }),
+  ),
   http.get(`${BASE_URL}/sales/:id`, ({ params }) => {
     if (params.id === 'missing') {
       return HttpResponse.json({ detail: 'Sale not found.' }, { status: 404 })
@@ -78,17 +90,163 @@ function renderDetailPage(saleId: string) {
 
 describe('SaleDetailPage', () => {
   it('renders sale header and all lines with real data', async () => {
+    // The print-only receipt is portaled into <body>, outside `container`,
+    // so page assertions are scoped to the page itself.
+    const { container } = renderDetailPage('sale-1')
+    const page = within(container)
+
+    expect(
+      await page.findByText('Venta a Juan Pérez'),
+    ).toBeInTheDocument()
+    expect(page.getByText(currencyText('650.00'))).toBeInTheDocument()
+    expect(page.getByText(currencyText('200.00'))).toBeInTheDocument()
+    expect(page.getByText('Venta de contado.')).toBeInTheDocument()
+    expect(page.getByText('iPhone 13 (IPH-13)')).toBeInTheDocument()
+    expect(page.getByText('123456789012345')).toBeInTheDocument()
+    expect(page.getByText('Cable USB-C (CBL-USBC)')).toBeInTheDocument()
+  })
+
+  it('renders a print receipt with store data, lines, IMEI and total, but no cost or profit', async () => {
+    renderDetailPage('sale-1')
+
+    const receipt = within(await screen.findByTestId('sale-receipt'))
+
+    expect(receipt.getByText('Celulares Neza')).toBeInTheDocument()
+    expect(receipt.getByText('NIT: 900123456-7')).toBeInTheDocument()
+    expect(receipt.getByText('Calle 10 # 5-20')).toBeInTheDocument()
+    expect(receipt.getByText('Tel: 3001234567')).toBeInTheDocument()
+    expect(receipt.getByText('COMPROBANTE DE VENTA')).toBeInTheDocument()
+    expect(receipt.getByText('No. V-SALE1')).toBeInTheDocument()
+    expect(receipt.getByText('Cliente: Juan Pérez')).toBeInTheDocument()
+    expect(receipt.getByText('Sucursal: Tienda Principal')).toBeInTheDocument()
+    expect(receipt.getByText('iPhone 13')).toBeInTheDocument()
+    expect(receipt.getByText('IMEI: 123456789012345')).toBeInTheDocument()
+    expect(receipt.getByText('Cable USB-C')).toBeInTheDocument()
+    expect(receipt.getByText('Artículos').nextSibling).toHaveTextContent('16')
+    expect(receipt.getByText('TOTAL').nextSibling).toHaveTextContent(
+      currencyText('650.00'),
+    )
+    expect(receipt.getByText('Notas: Venta de contado.')).toBeInTheDocument()
+    expect(receipt.getByText('Gracias por su compra')).toBeInTheDocument()
+    expect(
+      receipt.getByText('Este documento no es una factura electrónica de venta.'),
+    ).toBeInTheDocument()
+
+    // Internal figures never reach the customer's receipt.
+    expect(receipt.queryByText(currencyText('450.00'))).not.toBeInTheDocument()
+    expect(receipt.queryByText(currencyText('200.00'))).not.toBeInTheDocument()
+    // Empty store fields (email: null) are simply not printed.
+    expect(receipt.queryByText(/@/)).not.toBeInTheDocument()
+  })
+
+  it('opens the browser print dialog from "Imprimir comprobante"', async () => {
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})
+    const user = userEvent.setup()
+    renderDetailPage('sale-1')
+
+    await screen.findByTestId('sale-receipt')
+    const button = screen.getByRole('button', { name: 'Imprimir comprobante' })
+    expect(button).toBeEnabled()
+
+    await user.click(button)
+
+    expect(printSpy).toHaveBeenCalledTimes(1)
+    printSpy.mockRestore()
+  })
+
+  it('sends the receipt to the backend printer (no dialog) when direct printing is configured', async () => {
+    let printedSaleId: string | null = null
+    server.use(
+      http.get(`${BASE_URL}/business/info`, () =>
+        HttpResponse.json({
+          name: 'Celulares Neza',
+          tax_id: null,
+          address: null,
+          phone: null,
+          email: null,
+          receipt_footer: null,
+          direct_printing: true,
+        }),
+      ),
+      http.post(`${BASE_URL}/printing/sales/:id/receipt`, ({ params }) => {
+        printedSaleId = params.id as string
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})
+    const user = userEvent.setup()
+    renderDetailPage('sale-1')
+
+    const button = await screen.findByRole('button', {
+      name: 'Imprimir comprobante',
+    })
+    await vi.waitFor(() => expect(button).toBeEnabled())
+    // The HTML receipt is only for the browser-dialog fallback.
+    expect(screen.queryByTestId('sale-receipt')).not.toBeInTheDocument()
+
+    await user.click(button)
+
+    expect(
+      await screen.findByText('Comprobante enviado a la impresora.'),
+    ).toBeInTheDocument()
+    expect(printedSaleId).toBe('sale-1')
+    expect(printSpy).not.toHaveBeenCalled()
+    printSpy.mockRestore()
+  })
+
+  it('explains in Spanish when the printer is unavailable', async () => {
+    server.use(
+      http.get(`${BASE_URL}/business/info`, () =>
+        HttpResponse.json({
+          name: 'Celulares Neza',
+          tax_id: null,
+          address: null,
+          phone: null,
+          email: null,
+          receipt_footer: null,
+          direct_printing: true,
+        }),
+      ),
+      http.post(`${BASE_URL}/printing/sales/:id/receipt`, () =>
+        HttpResponse.json(
+          { detail: "Printer 'XPOS T86LR' is not installed on this computer." },
+          { status: 503 },
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    renderDetailPage('sale-1')
+
+    const button = await screen.findByRole('button', {
+      name: 'Imprimir comprobante',
+    })
+    await vi.waitFor(() => expect(button).toBeEnabled())
+    await user.click(button)
+
+    expect(
+      await screen.findByText(
+        'No se pudo imprimir: la impresora no está disponible. Revisa que esté encendida, conectada y con papel.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps the print button disabled when store data cannot be loaded', async () => {
+    server.use(
+      http.get(`${BASE_URL}/business/info`, () =>
+        HttpResponse.json({ detail: 'boom' }, { status: 500 }),
+      ),
+    )
     renderDetailPage('sale-1')
 
     expect(
-      await screen.findByText('Venta a Juan Pérez'),
+      await screen.findByText(
+        'No se pudieron cargar los datos del negocio para el comprobante.',
+      ),
     ).toBeInTheDocument()
-    expect(screen.getByText(currencyText('650.00'))).toBeInTheDocument()
-    expect(screen.getByText(currencyText('200.00'))).toBeInTheDocument()
-    expect(screen.getByText('Venta de contado.')).toBeInTheDocument()
-    expect(screen.getByText('iPhone 13 (IPH-13)')).toBeInTheDocument()
-    expect(screen.getByText('123456789012345')).toBeInTheDocument()
-    expect(screen.getByText('Cable USB-C (CBL-USBC)')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Imprimir comprobante' }),
+    ).toBeDisabled()
+    expect(screen.queryByTestId('sale-receipt')).not.toBeInTheDocument()
   })
 
   it('shows a not-found state on a 404 from the backend', async () => {

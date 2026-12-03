@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { Link } from 'react-router-dom'
 import { useFieldArray, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -7,6 +8,7 @@ import { Button } from '../../../components/ui/Button'
 import { Input } from '../../../components/ui/Input'
 import { Select } from '../../../components/ui/Select'
 import { Textarea } from '../../../components/ui/Textarea'
+import { dateInputToIso } from '../../../lib/dates'
 import { SaleLineFields } from './SaleLineFields'
 import { useCustomerOptionsQuery, useProductOptionsQuery } from '../hooks/useSales'
 import type { ProductRef, SaleCreatePayload } from '../types/sale'
@@ -14,7 +16,8 @@ import type { ProductRef, SaleCreatePayload } from '../types/sale'
 // Mirrors SaleCreate/SaleLineCreate (backend/app/modules/sale/schemas)
 // field-by-field: customer_id optional (backend falls back to the default
 // customer, or 400 "No customer_id was provided and no default customer
-// is configured." if none exists), notes max_length=500, lines
+// is configured." if none exists -- the form warns and blocks that case
+// up front when the loaded customer list has no default), notes max_length=500, lines
 // min_length=1. SaleLineCreate.quantity gt=0, unit_price optional
 // (backend falls back to product.sale_price), imei max_length=15. The
 // cross-field rules (serial => quantity=1 and imei required; batch/none
@@ -144,11 +147,28 @@ export function SaleForm({
 
   const noProducts = productOptionsQuery.isSuccess && products.length === 0
 
+  const defaultCustomer = customers.find(
+    (customer) => customer.is_default_customer,
+  )
+  // Only claim "no default" once the list actually loaded; while loading
+  // or on error the backend stays the source of truth.
+  const noDefaultCustomer =
+    customerOptionsQuery.isSuccess && defaultCustomer === undefined
+
   function handleSubmit(values: SaleFormValues) {
+    if (!values.customer_id?.trim() && noDefaultCustomer) {
+      form.setError('customer_id', {
+        type: 'manual',
+        message:
+          'No hay un cliente por defecto. Elige un cliente o configura uno en Clientes.',
+      })
+      return
+    }
+
     onSubmit({
       customer_id: values.customer_id?.trim() ? values.customer_id : null,
       sale_date: values.sale_date?.trim()
-        ? new Date(values.sale_date).toISOString()
+        ? dateInputToIso(values.sale_date)
         : null,
       notes: values.notes?.trim() ? values.notes : null,
       lines: values.lines.map((line) => ({
@@ -177,19 +197,38 @@ export function SaleForm({
           <Select
             id="sale-customer"
             className="mt-1"
+            error={Boolean(form.formState.errors.customer_id)}
             {...form.register('customer_id')}
           >
-            <option value="">Usar cliente por defecto</option>
+            <option value="">
+              {defaultCustomer
+                ? `Usar cliente por defecto (${defaultCustomer.name})`
+                : 'Usar cliente por defecto'}
+            </option>
             {customers.map((customer) => (
               <option key={customer.id} value={customer.id}>
                 {customer.name}
               </option>
             ))}
           </Select>
-          <p className="mt-1 text-xs text-ink-muted">
-            Si se deja vacío, el backend usa el cliente marcado como
-            predeterminado.
-          </p>
+          {form.formState.errors.customer_id ? (
+            <p role="alert" className="mt-1 text-sm text-danger">
+              {form.formState.errors.customer_id.message}
+            </p>
+          ) : noDefaultCustomer ? (
+            <p className="mt-1 text-xs text-warning">
+              No hay un cliente por defecto configurado. Elige un cliente de
+              la lista o{' '}
+              <Link to="/clientes" className="font-medium underline">
+                marca uno como predeterminado en Clientes
+              </Link>
+              .
+            </p>
+          ) : (
+            <p className="mt-1 text-xs text-ink-muted">
+              Si se deja vacío, se usa el cliente marcado como predeterminado.
+            </p>
+          )}
         </div>
 
         <div>

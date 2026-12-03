@@ -7,6 +7,7 @@ import { Button } from '../../../components/ui/Button'
 import { Input } from '../../../components/ui/Input'
 import { Select } from '../../../components/ui/Select'
 import { Textarea } from '../../../components/ui/Textarea'
+import { dateInputToIso } from '../../../lib/dates'
 import { PurchaseLineFields } from './PurchaseLineFields'
 import { useProductOptionsQuery, useSupplierOptionsQuery } from '../hooks/usePurchases'
 import type { ProductRef, PurchaseCreatePayload } from '../types/purchase'
@@ -156,7 +157,7 @@ export function PurchaseForm({
         ? values.invoice_number
         : null,
       purchase_date: values.purchase_date?.trim()
-        ? new Date(values.purchase_date).toISOString()
+        ? dateInputToIso(values.purchase_date)
         : null,
       notes: values.notes?.trim() ? values.notes : null,
       lines: values.lines.map((line) => ({

@@ -12,6 +12,12 @@ export interface CustomerRef {
   name: string
 }
 
+// GET /customers row as the sale form needs it: the flag tells the form
+// whether a blank customer_id will resolve to a default on the backend.
+export interface CustomerOption extends CustomerRef {
+  is_default_customer: boolean
+}
+
 export interface ProductRef {
   id: string
   name: string
@@ -49,6 +55,21 @@ export interface Sale {
   lines: SaleLine[]
   created_at: string
   updated_at: string
+}
+
+// GET /business/info -- store data printed on the sale receipt. Comes from
+// BUSINESS__* in the backend .env; empty fields are null.
+export interface BusinessInfo {
+  name: string
+  tax_id: string | null
+  address: string | null
+  phone: string | null
+  email: string | null
+  receipt_footer: string | null
+  // true when the backend has a receipt printer configured
+  // (BUSINESS__PRINTER_NAME): printing goes through the backend straight
+  // to the printer instead of the browser print dialog.
+  direct_printing: boolean
 }
 
 export interface SaleLineCreatePayload {

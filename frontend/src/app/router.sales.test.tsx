@@ -19,6 +19,17 @@ const server = setupServer(
   http.get(`${BASE_URL}/sales`, () => HttpResponse.json([])),
   http.get(`${BASE_URL}/customers`, () => HttpResponse.json([])),
   http.get(`${BASE_URL}/products`, () => HttpResponse.json([])),
+  http.get(`${BASE_URL}/business/info`, () =>
+    HttpResponse.json({
+      name: 'Mi Tienda',
+      tax_id: null,
+      address: null,
+      phone: null,
+      email: null,
+      receipt_footer: null,
+      direct_printing: false,
+    }),
+  ),
   http.get(`${BASE_URL}/sales/:id`, ({ params }) =>
     HttpResponse.json({
       id: params.id,

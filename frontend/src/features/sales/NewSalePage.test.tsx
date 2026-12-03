@@ -46,7 +46,10 @@ function resetData() {
 function defaultHandlers() {
   return [
     http.get(`${BASE_URL}/customers`, () =>
-      HttpResponse.json([{ id: 'customer-1', name: 'Juan Pérez' }]),
+      HttpResponse.json([
+        { id: 'customer-0', name: 'Consumidor Final', is_default_customer: true },
+        { id: 'customer-1', name: 'Juan Pérez', is_default_customer: false },
+      ]),
     ),
     http.get(`${BASE_URL}/products`, () =>
       HttpResponse.json([SERIAL_PRODUCT, BATCH_PRODUCT]),
@@ -424,6 +427,68 @@ describe('NewSalePage', () => {
     )
   })
 
+  it('names the default customer in the blank option when one is configured', async () => {
+    renderNewSalePage()
+
+    expect(
+      await screen.findByRole('option', {
+        name: 'Usar cliente por defecto (Consumidor Final)',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(/No hay un cliente por defecto configurado/),
+    ).not.toBeInTheDocument()
+  })
+
+  it('warns and blocks a blank-customer sale when no default customer exists', async () => {
+    server.use(
+      http.get(`${BASE_URL}/customers`, () =>
+        HttpResponse.json([
+          { id: 'customer-1', name: 'Juan Pérez', is_default_customer: false },
+        ]),
+      ),
+    )
+    const user = userEvent.setup()
+    renderNewSalePage()
+    await waitForOptionsLoaded()
+
+    expect(
+      await screen.findByText(/No hay un cliente por defecto configurado/),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', {
+        name: 'marca uno como predeterminado en Clientes',
+      }),
+    ).toHaveAttribute('href', '/clientes')
+
+    await user.selectOptions(
+      screen.getByLabelText('Producto'),
+      'Cable USB-C (CBL-USBC)',
+    )
+    await user.clear(screen.getByLabelText('Cantidad'))
+    await user.type(screen.getByLabelText('Cantidad'), '1')
+    await user.click(screen.getByRole('button', { name: 'Registrar venta' }))
+
+    expect(
+      await screen.findByText(
+        'No hay un cliente por defecto. Elige un cliente o configura uno en Clientes.',
+      ),
+    ).toBeInTheDocument()
+    expect(postCallCount).toBe(0)
+
+    // Choosing a customer explicitly still lets the sale through.
+    await user.selectOptions(
+      screen.getByLabelText('Cliente (opcional)'),
+      'Juan Pérez',
+    )
+    await user.click(screen.getByRole('button', { name: 'Registrar venta' }))
+
+    await waitFor(() => expect(postCallCount).toBe(1))
+    expect(lastPostBody).toEqual(
+      expect.objectContaining({ customer_id: 'customer-1' }),
+    )
+  })
+
   it('shows the real backend 400 message when there is no default customer, verbatim', async () => {
     server.use(
       http.post(`${BASE_URL}/sales`, () =>
@@ -571,7 +636,12 @@ describe('NewSalePage', () => {
     await user.click(screen.getByRole('button', { name: 'Registrar venta' }))
 
     await waitFor(() => expect(postCallCount).toBe(1))
-    expect(lastPostBody!.sale_date).toBe('2026-08-01T00:00:00.000Z')
+    // The picked LOCAL day is kept (no midnight-UTC shift to the day
+    // before) and combined with the current local time.
+    const sentDate = new Date(lastPostBody!.sale_date as string)
+    expect(sentDate.getFullYear()).toBe(2026)
+    expect(sentDate.getMonth()).toBe(7)
+    expect(sentDate.getDate()).toBe(1)
   })
 
   it('navigates back to the list on cancel', async () => {

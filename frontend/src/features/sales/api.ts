@@ -2,7 +2,8 @@ import { api } from '../../lib/api'
 import type {
   AvailableProductUnit,
   AvailableStock,
-  CustomerRef,
+  BusinessInfo,
+  CustomerOption,
   ProductRef,
   Sale,
   SaleCreatePayload,
@@ -11,9 +12,18 @@ import type {
 // Not imported from features/customers/api.ts or features/catalog/api.ts
 // (closed phases) -- see errors.ts for the per-feature isolation
 // precedent. Only the fields this module needs are requested here.
-export async function listCustomers(): Promise<CustomerRef[]> {
-  const response = await api.get<CustomerRef[]>('/customers')
+export async function listCustomers(): Promise<CustomerOption[]> {
+  const response = await api.get<CustomerOption[]>('/customers')
   return response.data
+}
+
+export async function getBusinessInfo(): Promise<BusinessInfo> {
+  const response = await api.get<BusinessInfo>('/business/info')
+  return response.data
+}
+
+export async function printSaleReceipt(saleId: string): Promise<void> {
+  await api.post(`/printing/sales/${saleId}/receipt`)
 }
 
 export async function listProducts(): Promise<ProductRef[]> {

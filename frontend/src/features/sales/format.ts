@@ -12,3 +12,9 @@ const dateFormatter = new Intl.DateTimeFormat('es-419', {
 export function formatDate(value: string): string {
   return dateFormatter.format(new Date(value))
 }
+
+// Short, human-readable reference for a sale, printed on its receipt and
+// shown on the detail page: "V-" + the first 8 hex chars of its UUID.
+export function receiptNumber(saleId: string): string {
+  return `V-${saleId.replace(/-/g, '').slice(0, 8).toUpperCase()}`
+}

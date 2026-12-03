@@ -2,11 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createSale,
   getAvailableStock,
+  getBusinessInfo,
   getInStockUnits,
   getSale,
   listCustomers,
   listProducts,
   listSales,
+  printSaleReceipt,
 } from '../api'
 import type { SalesQuery } from '../api'
 import type { SaleCreatePayload } from '../types/sale'
@@ -28,6 +30,22 @@ export function useSaleQuery(id: string) {
   return useQuery({
     queryKey: [...SALES_KEY, id],
     queryFn: () => getSale(id),
+  })
+}
+
+// Store data only changes when the backend .env changes (and the API is
+// restarted), so it is cached for the whole session.
+export function useBusinessInfoQuery() {
+  return useQuery({
+    queryKey: ['business', 'info'],
+    queryFn: getBusinessInfo,
+    staleTime: Infinity,
+  })
+}
+
+export function usePrintSaleReceipt() {
+  return useMutation({
+    mutationFn: (saleId: string) => printSaleReceipt(saleId),
   })
 }
 
