@@ -166,7 +166,9 @@ async def test_dashboard_summary_with_no_data_returns_zeros(client, db_session):
     assert body["sales_period"]["sales_count"] == 0
     assert body["purchases_period"]["purchases_count"] == 0
     assert Decimal(body["purchases_period"]["total_cost"]) == Decimal("0")
-    assert body["active_customers_count"] == 0
+    # El unico cliente activo es "Consumidor Final", sembrado por las
+    # migraciones como cliente por defecto.
+    assert body["active_customers_count"] == 1
     assert body["active_products_count"] == 0
     assert body["active_suppliers_count"] == 0
 
@@ -225,7 +227,8 @@ async def test_dashboard_summary_with_known_sales_and_purchases(client, db_sessi
     assert purchases_period["purchases_count"] == 1
     assert Decimal(purchases_period["total_cost"]) == Decimal("80.00")
 
-    assert body["active_customers_count"] == 1
+    # El cliente creado en el test + "Consumidor Final" (sembrado).
+    assert body["active_customers_count"] == 2
     assert body["active_products_count"] == 1
     assert body["active_suppliers_count"] == 1
 

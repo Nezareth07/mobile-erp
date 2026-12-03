@@ -15,7 +15,7 @@ request). Limpieza manual explicita por id, verificada al final.
 """
 import asyncio
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from app.core.database.session import SessionFactory
 from app.modules.auth.models.role import Role
@@ -39,9 +39,30 @@ async def test_two_customers_racing_to_become_default_resolve_to_exactly_one(
     customer_b_id = None
     role_id = None
     user_id = None
+    # Las migraciones siembran un cliente default ("Consumidor Final").
+    # Se desmarca antes de la carrera para que ambas transacciones
+    # arranquen sin default comiteado, y se restaura en el finally.
+    previous_default_id = None
 
     try:
         async with SessionFactory() as setup_session:
+            previous_default_id = (
+                await setup_session.execute(
+                    select(Customer.id).where(
+                        Customer.is_default_customer.is_(True),
+                        Customer.is_active.is_(True),
+                    )
+                )
+            ).scalar_one_or_none()
+
+            if previous_default_id is not None:
+                await setup_session.execute(
+                    update(Customer)
+                    .where(Customer.id == previous_default_id)
+                    .values(is_default_customer=False)
+                )
+                await setup_session.commit()
+
             customer_a = await create_customer(setup_session)
             customer_a_id = customer_a.id
 
@@ -118,6 +139,15 @@ async def test_two_customers_racing_to_become_default_resolve_to_exactly_one(
             if role_id is not None:
                 await cleanup_session.execute(
                     delete(Role).where(Role.id == role_id)
+                )
+
+            # A y B ya se borraron, asi que el indice unico parcial permite
+            # volver a marcar el default sembrado.
+            if previous_default_id is not None:
+                await cleanup_session.execute(
+                    update(Customer)
+                    .where(Customer.id == previous_default_id)
+                    .values(is_default_customer=True)
                 )
 
             await cleanup_session.commit()

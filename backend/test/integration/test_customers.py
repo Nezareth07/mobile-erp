@@ -301,3 +301,14 @@ async def test_create_customer_without_permission_returns_403(client, db_session
 
     assert response.status_code == 403
     assert response.json()["detail"] == _FORBIDDEN_MESSAGE
+
+
+# --- seed: cliente por defecto creado por las migraciones ---------------------
+
+
+async def test_migrations_seed_consumidor_final_as_default_customer(db_session):
+    default_customer = await CustomerService(db_session).repository.get_default()
+
+    assert default_customer is not None
+    assert default_customer.name == "Consumidor Final"
+    assert default_customer.is_active is True

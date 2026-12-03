@@ -26,7 +26,7 @@ Sin mocks, sin sleep().
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from app.core.database.session import SessionFactory
 from app.modules.auth.models.role import Role
@@ -190,6 +190,15 @@ async def test_create_sale_without_customer_id_and_no_default_returns_400(
     _, headers = await _issue_user_with_permissions(db_session, "sales.create")
     product = await create_product(db_session, tracking_type=TrackingType.BATCH)
     await _intake_batch(db_session, product, quantity=5)
+
+    # Las migraciones siembran "Consumidor Final" como default; se desmarca
+    # dentro de la transaccion del test (se revierte al terminar).
+    await db_session.execute(
+        update(Customer)
+        .where(Customer.is_default_customer.is_(True))
+        .values(is_default_customer=False)
+    )
+    await db_session.flush()
 
     response = await client.post(
         _SALES_URL,
@@ -471,7 +480,9 @@ async def test_create_sale_batch_line_with_insufficient_stock_returns_400(
     )
 
     assert response.status_code == 400
-    assert response.json()["detail"] == f"Insufficient stock for product {product.id}."
+    assert response.json()["detail"] == (
+        f"Insufficient stock for product {product.id} at this location."
+    )
 
 
 # --- 68-69: unit_price por defecto vs explicito ---------------------------------
